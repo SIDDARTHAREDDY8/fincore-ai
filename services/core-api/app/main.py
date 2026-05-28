@@ -2,7 +2,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from app.database import engine, Base
-from app.routers import auth, accounts, transactions, demo
+from app.models import budget as _budget_model  # noqa: F401 — registers Budget with Base.metadata
+from app.routers import auth, accounts, transactions, demo, oauth, budgets
 from app.config import get_settings
 
 settings = get_settings()
@@ -32,9 +33,11 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(oauth.router)
 app.include_router(accounts.router)
 app.include_router(transactions.router)
 app.include_router(demo.router)
+app.include_router(budgets.router)
 
 
 @app.get("/health")

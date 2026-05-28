@@ -1,13 +1,30 @@
 import asyncio
+import logging
+import logging.config
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy import text
-from app.routers import chat, insights
+from app.routers import chat, insights, embeddings
 from app.services.kafka_consumer import consume_transactions
 from app.config import get_settings
-import logging
+
+# Show INFO logs from our own modules so LangGraph/RAG step traces are visible
+logging.config.dictConfig({
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "default": {"format": "%(levelname)s:     %(message)s"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "default"},
+    },
+    "loggers": {
+        "app": {"level": "INFO", "handlers": ["console"], "propagate": False},
+    },
+    "root": {"level": "WARNING"},
+})
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -65,6 +82,7 @@ app.add_middleware(
 
 app.include_router(chat.router)
 app.include_router(insights.router)
+app.include_router(embeddings.router)
 
 
 @app.get("/health")

@@ -1,9 +1,16 @@
+"""
+Chat router — invokes the LangGraph financial advisor graph.
+
+Returns execution_trace (per-node ms) and retrieved_docs (first 5 context
+documents) so the frontend can display the full pipeline execution trace
+and prove the RAG retrieval is working against real data.
+"""
 import logging
 from fastapi import APIRouter, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
-from sqlalchemy import text
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
+from app.agents.financial_advisor import build_advisor_graph
 from app.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -31,42 +38,9 @@ class ChatResponse(BaseModel):
     answer: str
     context_used: int
     analysis: str
-
-
-async def fetch_recent_transactions(db: AsyncSession, user_id: str, limit: int = 30) -> List[dict]:
-    """
-    Direct DB fallback: fetch recent transactions when RAG embeddings are unavailable.
-    Returns a list of dicts ready to be formatted as context.
-    """
-    result = await db.execute(
-        text("""
-            SELECT
-                t.description,
-                t.merchant_name,
-                t.amount,
-                t.currency,
-                t.category,
-                t.transaction_date
-            FROM transactions t
-            JOIN accounts a ON t.account_id = a.id
-            WHERE a.user_id = :user_id
-              AND t.amount < 0
-            ORDER BY t.transaction_date DESC
-            LIMIT :limit
-        """),
-        {"user_id": user_id, "limit": limit},
-    )
-    rows = result.fetchall()
-    return [
-        {
-            "content": (
-                f"{row[5]} | {row[4]} | {row[0]} ({row[1] or row[0]}) "
-                f"${abs(row[2]):.2f} {row[3]}"
-            ),
-            "similarity": 1.0,
-        }
-        for row in rows
-    ]
+    retrieval_method: str                  # "vector" | "fulltext" | "none"
+    execution_trace: List[Dict[str, Any]] = []  # [{node, ms, docs, method, model, chars}, ...]
+    retrieved_docs: List[Dict[str, Any]] = []   # first 5 retrieved context docs for UI display
 
 
 @router.post("", response_model=ChatResponse)
@@ -74,11 +48,6 @@ async def chat(payload: ChatRequest):
     async with AsyncSessionLocal() as db:
         try:
             from langchain_core.messages import HumanMessage, AIMessage
-            from app.agents.financial_advisor import (
-                retrieve_context_node,
-                analyze_spending_node,
-                generate_advice_node,
-            )
 
             history_messages = []
             for msg in (payload.history or []):
@@ -93,47 +62,67 @@ async def chat(payload: ChatRequest):
                 "messages": history_messages,
                 "retrieved_context": [],
                 "analysis": "",
+                "retrieval_method": "none",
+                "execution_trace": [],
             }
 
-            # Step 1: RAG retrieval (best-effort via OpenAI embeddings)
-            rag_failed = False
-            try:
-                state = await retrieve_context_node(initial_state, db)
-            except Exception as rag_err:
-                logger.warning("RAG retrieval skipped (embeddings unavailable): %s", rag_err)
-                # Rollback any aborted transaction so the session is usable again
-                await db.rollback()
-                state = {**initial_state}
-                rag_failed = True
+            graph = build_advisor_graph(db)
 
-            # Step 2: Fallback to direct DB fetch when embeddings unavailable or returned nothing
-            if rag_failed or not state.get("retrieved_context"):
-                db_context = await fetch_recent_transactions(db, payload.user_id)
-                state = {**state, "retrieved_context": db_context}
-                logger.info(
-                    "Using direct DB context: %d transactions for user %s",
-                    len(db_context),
-                    payload.user_id,
-                )
+            logger.info(
+                "[LangGraph] invoking advisor graph for user=%s query=%r",
+                payload.user_id, payload.query
+            )
 
-            # Step 3: LangGraph analyze + advise nodes
-            state = await analyze_spending_node(state)
-            state = await generate_advice_node(state)
+            final_state = await graph.ainvoke(initial_state)
 
+            # ── Retrieval method ──────────────────────────────────────────
+            retrieval_method = "none"
+            if final_state.get("retrieved_context"):
+                methods = {r.get("method") for r in final_state["retrieved_context"]}
+                if "vector" in methods:
+                    retrieval_method = "vector"
+                elif "fulltext" in methods:
+                    retrieval_method = "fulltext"
+
+            execution_trace = final_state.get("execution_trace", [])
+            total_ms = sum(s.get("ms", 0) for s in execution_trace)
+
+            logger.info(
+                "[LangGraph] complete — context=%d retrieval=%s total_ms=%d",
+                len(final_state.get("retrieved_context", [])),
+                retrieval_method,
+                total_ms,
+            )
+
+            # ── Extract the final AI answer ───────────────────────────────
             last_ai_message = next(
                 (
                     m.content
-                    for m in reversed(state["messages"])
+                    for m in reversed(final_state["messages"])
                     if hasattr(m, "content") and m.__class__.__name__ == "AIMessage"
                 ),
                 "I couldn't generate a response. Please try again.",
             )
 
+            # ── First 5 retrieved docs for UI display ─────────────────────
+            retrieved_docs = [
+                {
+                    "content": r.get("content", ""),
+                    "similarity": round(float(r.get("similarity", 0)), 4),
+                    "method": r.get("method", ""),
+                }
+                for r in final_state.get("retrieved_context", [])[:5]
+            ]
+
             return ChatResponse(
                 answer=last_ai_message,
-                context_used=len(state["retrieved_context"]),
-                analysis=state["analysis"],
+                context_used=len(final_state.get("retrieved_context", [])),
+                analysis=final_state.get("analysis", ""),
+                retrieval_method=retrieval_method,
+                execution_trace=execution_trace,
+                retrieved_docs=retrieved_docs,
             )
+
         except Exception as e:
-            logger.error("AI chat error: %s", e, exc_info=True)
+            logger.error("[LangGraph] graph invocation failed: %s", e, exc_info=True)
             raise HTTPException(status_code=500, detail=f"AI service error: {str(e)}")

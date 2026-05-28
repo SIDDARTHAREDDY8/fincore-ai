@@ -55,10 +55,25 @@ export const transactionsApi = {
     api.get("/transactions/analytics/monthly", { params: { year, month } }),
 };
 
+// ─── Budgets ───────────────────────────────────────────────────
+export const budgetsApi = {
+  get: () => api.get("/budgets"),
+  update: (budgets: Array<{ category: string; monthly_limit: number }>) =>
+    api.put("/budgets", { budgets }),
+};
+
 // ─── AI ────────────────────────────────────────────────────────
 export const aiChatApi = {
   chat: (user_id: string, query: string, history: Array<{ role: string; content: string }>) =>
     aiApi.post("/chat", { user_id, query, history }),
-  budgetReport: (user_id: string, spending_data: Array<{ category: string; total: number; count: number }>) =>
-    aiApi.post("/insights/budget-report", { user_id, spending_data }),
+  budgetReport: (
+    user_id: string,
+    spending_data: Array<{ category: string; total: number; count: number }>,
+    budgets: Array<{ category: string; monthly_limit: number }>,
+  ) =>
+    aiApi.post("/insights/budget-report", { user_id, spending_data, budgets }),
+  embeddingStatus: (user_id: string) =>
+    aiApi.get("/embeddings/status", { params: { user_id } }),
+  backfillEmbeddings: (user_id: string) =>
+    aiApi.post(`/embeddings/backfill?user_id=${user_id}`),
 };

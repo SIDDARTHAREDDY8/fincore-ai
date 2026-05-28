@@ -4,8 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { transactionsApi, accountsApi } from "@/lib/api";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { AiChat } from "@/components/chat/AiChat";
-import { formatCurrency, getCategoryColor } from "@/lib/utils";
-import { PieChart, Pie, Cell, AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { formatCurrency, formatCategory, getCategoryColor } from "@/lib/utils";
 
 export default function DashboardPage() {
   const now = new Date();
@@ -27,105 +26,137 @@ export default function DashboardPage() {
     queryFn: () => transactionsApi.list({ size: 10 }).then((r) => r.data),
   });
 
-  const totalBalance = accounts?.reduce((sum: number, a: { current_balance: number }) => sum + a.current_balance, 0) ?? 0;
+  const totalBalance = accounts?.reduce(
+    (sum: number, a: { current_balance: number }) => sum + a.current_balance,
+    0
+  ) ?? 0;
+
+  const netSavings = Number(analytics?.net ?? 0);
+  const maxCategoryTotal = analytics?.by_category?.[0]?.total ?? 1;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Overview</h1>
-        <p className="text-slate-500 text-sm mt-1">Your financial snapshot for {now.toLocaleString("default", { month: "long", year: "numeric" })}</p>
+    <div className="space-y-8">
+      {/* Page header */}
+      <div className="flex items-end justify-between">
+        <div>
+          <h1 className="text-xl font-semibold text-zinc-900">Overview</h1>
+          <p className="text-sm text-zinc-400 mt-0.5">
+            {now.toLocaleString("default", { month: "long", year: "numeric" })}
+          </p>
+        </div>
+        <p className="text-xs font-mono text-zinc-400">
+          core-api · ai-service · kafka
+        </p>
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Stat row */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="Total Balance"
           value={formatCurrency(totalBalance)}
-          change="+2.4% vs last month"
-          changeType="positive"
+          sub="across all accounts"
+          trend="neutral"
         />
         <StatCard
           label="Monthly Spending"
           value={formatCurrency(Number(analytics?.total_spent ?? 0))}
-          change={analytics ? `${analytics.by_category?.length} categories` : ""}
-          changeType="neutral"
+          sub={analytics ? `${analytics.by_category?.length ?? 0} categories` : "—"}
+          trend="neutral"
         />
         <StatCard
           label="Monthly Income"
           value={formatCurrency(Number(analytics?.total_income ?? 0))}
-          changeType="positive"
+          trend="up"
         />
         <StatCard
           label="Net Savings"
-          value={formatCurrency(Number(analytics?.net ?? 0))}
-          changeType={Number(analytics?.net ?? 0) >= 0 ? "positive" : "negative"}
+          value={formatCurrency(netSavings)}
+          trend={netSavings >= 0 ? "up" : "down"}
+          sub={netSavings >= 0 ? "positive cash flow" : "spending exceeds income"}
         />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Spending by Category */}
-        <div className="card p-6">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white mb-4">Spending by Category</h2>
+        {/* Spending by category — horizontal bar chart */}
+        <div className="card p-5">
+          <p className="text-xs font-medium text-zinc-400 uppercase tracking-wider mb-4">
+            Spending by Category
+          </p>
           {analytics?.by_category && analytics.by_category.length > 0 ? (
-            <>
-              <ResponsiveContainer width="100%" height={200}>
-                <PieChart>
-                  <Pie data={analytics.by_category} dataKey="total" nameKey="category" cx="50%" cy="50%" outerRadius={80}>
-                    {analytics.by_category.map((entry: { category: string }, i: number) => (
-                      <Cell key={i} fill={getCategoryColor(entry.category)} />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(v: number) => formatCurrency(v)} />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="space-y-2 mt-4">
-                {analytics.by_category.slice(0, 5).map((cat: { category: string; total: number; percentage: number }) => (
-                  <div key={cat.category} className="flex items-center justify-between text-sm">
-                    <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-full" style={{ background: getCategoryColor(cat.category) }} />
-                      <span className="text-slate-600 dark:text-slate-300 capitalize">{cat.category.replace("_", " ")}</span>
+            <div className="space-y-3">
+              {analytics.by_category.slice(0, 7).map(
+                (cat: { category: string; total: number; percentage: number }) => (
+                  <div key={cat.category}>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs text-zinc-600 capitalize">
+                        {formatCategory(cat.category)}
+                      </span>
+                      <span className="text-xs font-mono font-medium text-zinc-900">
+                        {formatCurrency(cat.total)}
+                      </span>
                     </div>
-                    <div className="text-right">
-                      <span className="font-medium text-slate-900 dark:text-white">{formatCurrency(cat.total)}</span>
-                      <span className="text-slate-400 ml-2 text-xs">{cat.percentage}%</span>
+                    <div className="h-1.5 bg-zinc-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${(cat.total / maxCategoryTotal) * 100}%`,
+                          background: getCategoryColor(cat.category),
+                        }}
+                      />
                     </div>
                   </div>
-                ))}
-              </div>
-            </>
+                )
+              )}
+            </div>
           ) : (
-            <p className="text-slate-400 text-sm text-center py-8">No spending data yet</p>
+            <p className="text-zinc-400 text-xs text-center py-8">No spending data yet</p>
           )}
         </div>
 
-        {/* Recent Transactions */}
-        <div className="card p-6 lg:col-span-2">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white mb-4">Recent Transactions</h2>
-          <div className="space-y-3">
-            {recentTxns?.transactions?.slice(0, 8).map((txn: {
-              id: string; merchant_name?: string; description: string;
-              category: string; transaction_date: string; amount: number;
-            }) => (
-              <div key={txn.id} className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-700 last:border-0">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold"
-                    style={{ background: getCategoryColor(txn.category) }}>
-                    {(txn.merchant_name || txn.description).charAt(0).toUpperCase()}
+        {/* Recent transactions */}
+        <div className="card lg:col-span-2 overflow-hidden">
+          <div className="px-5 py-4 border-b border-zinc-100">
+            <p className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
+              Recent Transactions
+            </p>
+          </div>
+          <div className="divide-y divide-zinc-50">
+            {recentTxns?.transactions?.slice(0, 8).map(
+              (txn: {
+                id: string;
+                merchant_name?: string;
+                description: string;
+                category: string;
+                transaction_date: string;
+                amount: number;
+              }) => (
+                <div key={txn.id} className="flex items-center justify-between px-5 py-3 hover:bg-zinc-50 transition-colors">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className="w-7 h-7 rounded-sm flex items-center justify-center text-white text-xs font-semibold shrink-0"
+                      style={{ background: getCategoryColor(txn.category) }}
+                    >
+                      {(txn.merchant_name || txn.description).charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm text-zinc-900 truncate">
+                        {txn.merchant_name || txn.description}
+                      </p>
+                      <p className="text-xs text-zinc-400 capitalize">
+                        {formatCategory(txn.category)} · {txn.transaction_date}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-sm font-medium text-slate-900 dark:text-white">
-                      {txn.merchant_name || txn.description}
-                    </p>
-                    <p className="text-xs text-slate-400 capitalize">{txn.category.replace("_", " ")} · {txn.transaction_date}</p>
-                  </div>
+                  <span className={txn.amount > 0 ? "amount-negative" : "amount-positive"}>
+                    {txn.amount > 0 ? "−" : "+"}{formatCurrency(Math.abs(txn.amount))}
+                  </span>
                 </div>
-                <span className={txn.amount > 0 ? "amount-negative" : "amount-positive"}>
-                  {txn.amount > 0 ? "-" : "+"}{formatCurrency(Math.abs(txn.amount))}
-                </span>
-              </div>
-            ))}
+              )
+            )}
             {!recentTxns?.transactions?.length && (
-              <p className="text-slate-400 text-sm text-center py-8">No transactions yet. Connect a bank account to get started.</p>
+              <p className="text-zinc-400 text-xs text-center py-10">
+                No transactions yet — load demo data from Accounts
+              </p>
             )}
           </div>
         </div>
@@ -133,7 +164,15 @@ export default function DashboardPage() {
 
       {/* AI Chat */}
       <div>
-        <h2 className="text-base font-semibold text-slate-900 dark:text-white mb-4">AI Financial Advisor</h2>
+        <div className="flex items-center gap-3 mb-3">
+          <p className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
+            AI Financial Advisor
+          </p>
+          <div className="flex gap-1.5">
+            <span className="badge">LangGraph</span>
+            <span className="badge">RAG</span>
+          </div>
+        </div>
         <AiChat />
       </div>
     </div>

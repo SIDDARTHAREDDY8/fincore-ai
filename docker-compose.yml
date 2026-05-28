@@ -85,6 +85,8 @@ services:
       ACCESS_TOKEN_EXPIRE_MINUTES: 30
       PLAID_ENV: sandbox
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      GOOGLE_REDIRECT_URI: http://localhost/api/auth/google/callback
+      FRONTEND_URL: http://localhost
     depends_on:
       postgres:
         condition: service_healthy

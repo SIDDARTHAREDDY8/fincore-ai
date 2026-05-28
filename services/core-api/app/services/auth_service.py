@@ -15,7 +15,12 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(plain: str, hashed: str) -> bool:
-    return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    try:
+        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    except ValueError:
+        # Raised when hashed is not a valid bcrypt hash (e.g. Google OAuth sentinel).
+        # Always return False — never allow login.
+        return False
 
 
 def create_access_token(user_id: str) -> str:
@@ -51,6 +56,25 @@ async def create_user(db: AsyncSession, email: str, full_name: str, password: st
         email=email,
         full_name=full_name,
         hashed_password=hash_password(password),
+    )
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    return user
+
+
+async def get_or_create_google_user(db: AsyncSession, email: str, full_name: str) -> User:
+    """Find an existing user by email or create a new one for Google OAuth sign-ins."""
+    user = await get_user_by_email(db, email)
+    if user:
+        return user
+    # New Google user — no password; sentinel value prevents password login
+    user = User(
+        email=email,
+        full_name=full_name,
+        hashed_password="GOOGLE_OAUTH_NO_PASSWORD",
+        is_active=True,
+        is_verified=True,   # Google already verified the email
     )
     db.add(user)
     await db.commit()

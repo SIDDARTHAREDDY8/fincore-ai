@@ -26,6 +26,13 @@ class Settings(BaseSettings):
     plaid_secret: str = ""
     plaid_env: str = "sandbox"
 
+    # Google OAuth
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = "http://localhost/api/auth/google/callback"
+    # After OAuth success, redirect the browser to this frontend URL
+    frontend_url: str = "http://localhost"
+
     class Config:
         env_file = ".env"
 
