@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from typing import Optional, List
 from decimal import Decimal
 from datetime import date, datetime
@@ -16,6 +16,11 @@ class TransactionResponse(BaseModel):
     transaction_date: date
     is_pending: bool
     payment_channel: Optional[str]
+
+    @field_validator("id", "account_id", mode="before")
+    @classmethod
+    def coerce_uuid(cls, v):
+        return str(v)
 
     class Config:
         from_attributes = True

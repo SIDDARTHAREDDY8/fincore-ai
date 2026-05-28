@@ -42,5 +42,10 @@ class UserResponse(BaseModel):
     is_active: bool
     is_verified: bool
 
+    @field_validator("id", mode="before")
+    @classmethod
+    def coerce_uuid(cls, v):
+        return str(v)
+
     class Config:
         from_attributes = True

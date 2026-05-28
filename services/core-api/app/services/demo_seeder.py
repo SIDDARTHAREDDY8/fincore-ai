@@ -4,6 +4,7 @@ Seeds a user's account with 90 days of realistic fake transactions.
 This lets recruiters/reviewers see the full platform without Plaid.
 """
 import random
+import uuid
 from datetime import date, timedelta
 from decimal import Decimal
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -90,7 +91,7 @@ def make_transaction(account_id, txn_date: date, category: TransactionCategory) 
 
     return Transaction(
         account_id=account_id,
-        plaid_transaction_id=f"demo_{random.randint(100000, 999999)}",
+        plaid_transaction_id=f"demo_{uuid.uuid4()}",
         amount=Decimal(str(amount)),
         currency="USD",
         description=name,

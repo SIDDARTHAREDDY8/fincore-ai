@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from typing import Optional
 from decimal import Decimal
 from datetime import datetime
@@ -15,6 +15,11 @@ class AccountResponse(BaseModel):
     available_balance: Decimal
     currency: str
     created_at: datetime
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def coerce_uuid(cls, v):
+        return str(v)
 
     class Config:
         from_attributes = True

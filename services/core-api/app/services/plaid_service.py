@@ -15,7 +15,7 @@ settings = get_settings()
 
 PLAID_ENV_MAP = {
     "sandbox": Environment.Sandbox,
-    "development": Environment.Development,
+    "development": Environment.Sandbox,   # no Development tier in this SDK version
     "production": Environment.Production,
 }
 
